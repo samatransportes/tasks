@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bitácora de Actividades y Carga de Trabajo - Iryán</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #f8fafc; color: #0f172a; margin: 0; }
+    .tab-active { border-bottom: 2px solid #2563eb; color: #2563eb; font-weight: 600; }
+    .badge-completada { background-color: #dcfce7; color: #166534; }
+    .badge-progreso { background-color: #dbeafe; color: #1e40af; }
+    .badge-pausada { background-color: #fef3c7; color: #92400e; }
+    .badge-bloqueo { background-color: #fee2e2; color: #991b1b; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- NOTIFICACIÓN FLOTANTE -->
+  <div id="toast" class="fixed bottom-4 right-4 z-50 hidden bg-slate-900 text-white text-xs font-medium px-4 py-3 rounded-xl shadow-lg transition"></div>
+
+  <!-- PANTALLA DE INICIO DE SESIÓN -->
+  <div id="login-screen" class="min-h-screen bg-slate-900 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-8">
+      <div class="text-center mb-6">
+        <div class="w-14 h-14 bg-blue-600 text-white rounded-xl flex items-center justify-center mx-auto mb-3 text-2xl font-bold shadow-lg">I</div>
+        <h1 class="text-xl font-bold text-slate-900">Bitácora Operativa Iryán</h1>
+        <p class="text-sm text-slate-500 mt-1">Control de Actividades y Carga de Trabajo</p>
+      </div>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Usuario</label>
+          <input type="text" id="login-user" placeholder="Iryan" onkeydown="if(event.key==='Enter'){event.preventDefault();handleLogin();}" class="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Contraseña</label>
+          <input type="password" id="login-pass" placeholder="••••••" onkeydown="if(event.key==='Enter'){event.preventDefault();handleLogin();}" class="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <p id="login-error" class="text-xs text-red-600 hidden">Usuario o contraseña incorrectos.</p>
+        <button type="button" onclick="handleLogin()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-lg text-sm transition shadow">Ingresar al Sistema</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- APLICACIÓN PRINCIPAL -->
+  <div id="app-container" class="hidden flex-1 flex flex-col">
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 bg-blue-600 text-white rounded-lg flex items-center justify-center font-bold">I</div>
+          <div>
+            <h1 class="text-base font-bold text-slate-900 leading-tight">Bitácora de Actividades Iryán</h1>
+            <div class="flex items-center gap-2 text-xs text-slate-500">
+              <span id="sync-dot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+              <span id="sync-status">Conectado a Google Sheets</span>
+            </div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="openNewTaskModal()" class="bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-lg shadow-sm transition flex items-center gap-1.5">
+            <span>+ Nueva Tarea</span>
+          </button>
+          <button type="button" onclick="logout()" class="text-slate-500 hover:text-slate-800 text-xs font-medium px-2.5 py-2 rounded-lg border border-slate-200">Salir</button>
+        </div>
+      </div>
+
+      <!-- PESTAÑAS -->
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 flex gap-6 text-sm overflow-x-auto">
+        <button type="button" onclick="switchTab('kpis')" id="tab-kpis" class="py-3 tab-active whitespace-nowrap">Mis KPIs y Carga</button>
+        <button type="button" onclick="switchTab('bitacora')" id="tab-bitacora" class="py-3 text-slate-500 hover:text-slate-800 whitespace-nowrap">Bitácora Diaria (<span id="count-badge">61</span>)</button>
+        <button type="button" onclick="switchTab('sheets')" id="tab-sheets" class="py-3 text-slate-500 hover:text-slate-800 whitespace-nowrap">Excel / Google Sheets</button>
+      </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex-1 w-full">
+      <!-- VISTA 1: MIS KPIS -->
+      <section id="view-kpis" class="space-y-6">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+            <p class="text-xs font-medium text-slate-500">Actividades Gestionadas</p>
+            <p id="kpi-total" class="text-2xl font-bold text-slate-900 mt-1">61</p>
+            <p class="text-[11px] text-slate-400 mt-1"><span id="kpi-completed">41</span> cerradas · <span id="kpi-pending">20</span> activas</p>
+          </div>
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+            <p class="text-xs font-medium text-slate-500">Total Horas Invertidas</p>
+            <p id="kpi-hours" class="text-2xl font-bold text-blue-600 mt-1">16.58 hrs</p>
+            <p class="text-[11px] text-slate-400 mt-1">Tiempo documentado en bitácora</p>
+          </div>
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+            <p class="text-xs font-medium text-slate-500">Efectividad de Cierre</p>
+            <p id="kpi-rate" class="text-2xl font-bold text-emerald-600 mt-1">67.2%</p>
+            <p class="text-[11px] text-slate-400 mt-1">Porcentaje de tareas completadas</p>
+          </div>
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+            <p class="text-xs font-medium text-slate-500">Tiempo Reactivo (Apagafuegos)</p>
+            <p id="kpi-reactive" class="text-2xl font-bold text-amber-600 mt-1">8.1%</p>
+            <p class="text-[11px] text-slate-400 mt-1"><span id="kpi-reactive-hrs">1.35</span> hrs en urgencias/apoyos</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+            <h2 class="text-sm font-bold text-slate-800 mb-4">Carga de Trabajo por Área / Departamento (Horas)</h2>
+            <div class="h-72"><canvas id="chart-area"></canvas></div>
+          </div>
+          <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+            <h2 class="text-sm font-bold text-slate-800 mb-4">Distribución por Origen / Solicitud (Horas)</h2>
+            <div class="h-72"><canvas id="chart-origin"></canvas></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VISTA 2: BITÁCORA DIARIA -->
+      <section id="view-bitacora" class="hidden space-y-4">
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap gap-3 items-center justify-between">
+          <div class="flex flex-wrap gap-2 flex-1">
+            <input type="text" id="filter-search" oninput="renderTable()" placeholder="Buscar actividad o bloqueo..." class="px-3 py-1.5 border border-slate-300 rounded-lg text-sm w-full sm:w-64" />
+            <select id="filter-area" onchange="renderTable()" class="px-3 py-1.5 border border-slate-300 rounded-lg text-sm bg-white">
+              <option value="">Todas las Áreas</option>
+              <option>Facturación</option>
+              <option>Cobranza</option>
+              <option>Control Operativo</option>
+              <option>Sistemas / ERP</option>
+              <option>Recursos Humanos</option>
+              <option>Operaciones</option>
+              <option>Contabilidad</option>
+              <option>Tesorería / Pagos</option>
+              <option>Compras</option>
+            </select>
+            <select id="filter-status" onchange="renderTable()" class="px-3 py-1.5 border border-slate-300 rounded-lg text-sm bg-white">
+              <option value="">Todos los Estados</option>
+              <option>En progreso</option>
+              <option>Completada</option>
+              <option>Pausada por interrupción</option>
+              <option>En seguimiento / Bloqueo externo</option>
+            </select>
+          </div>
+          <button type="button" onclick="exportCSV()" class="text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 px-3 py-2 rounded-lg border border-slate-300">Exportar CSV / Excel</button>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+          <table class="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                <th class="py-3 px-4">Fecha / Horario</th>
+                <th class="py-3 px-4">Actividad / Tarea</th>
+                <th class="py-3 px-4">Área</th>
+                <th class="py-3 px-4">Origen</th>
+                <th class="py-3 px-4">Duración</th>
+                <th class="py-3 px-4">Estado</th>
+                <th class="py-3 px-4 text-right">Acción</th>
+              </tr>
+            </thead>
+            <tbody id="tasks-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VISTA 3: CONEXIÓN EXCEL / GOOGLE SHEETS -->
+      <section id="view-sheets" class="hidden max-w-3xl space-y-6">
+        <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <h2 class="text-base font-bold text-slate-900">1. Conexión en Tiempo Real con Google Sheets</h2>
+          <p class="text-sm text-slate-600">URL configurada para sincronizar con tu hoja <strong>Bitacora Actividades Iryán</strong>.</p>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">URL del Web App (Apps Script)</label>
+            <input type="text" id="sheets-url" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+          </div>
+          <div class="flex gap-2">
+            <button type="button" onclick="saveSettings()" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2 rounded-lg">Guardar Configuración</button>
+            <button type="button" onclick="syncFromSheets()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold px-4 py-2 rounded-lg border border-slate-300">Sincronizar Ahora</button>
+          </div>
+        </div>
+
+        <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <h2 class="text-base font-bold text-slate-900">2. Cambiar Usuario y Contraseña</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Nuevo Usuario</label>
+              <input type="text" id="cfg-user" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Nueva Contraseña</label>
+              <input type="text" id="cfg-pass" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+            </div>
+          </div>
+          <button type="button" onclick="saveCredentials()" class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold px-4 py-2 rounded-lg">Actualizar Credenciales</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL NUEVA / EDITAR TAREA -->
+  <div id="task-modal" class="fixed inset-0 bg-slate-900/60 z-40 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-4">
+      <div class="flex items-center justify-between border-b pb-3">
+        <h3 id="modal-title" class="font-bold text-slate-900">Registrar Nueva Actividad</h3>
+        <button type="button" onclick="closeTaskModal()" class="text-slate-400 hover:text-slate-700 text-lg">&times;</button>
+      </div>
+      <div class="space-y-3 text-sm">
+        <input type="hidden" id="edit-index" value="-1" />
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Actividad / Tarea *</label>
+          <input type="text" id="f-actividad" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Área / Departamento</label>
+            <select id="f-area" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+              <option>Facturación</option>
+              <option>Cobranza</option>
+              <option>Contabilidad</option>
+              <option>Tesorería / Pagos</option>
+              <option>Compras</option>
+              <option>Operaciones</option>
+              <option>Recursos Humanos</option>
+              <option>Control Operativo</option>
+              <option>Sistemas / ERP</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Origen / Solicitud</label>
+            <select id="f-origen" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+              <option>Planeada (Mía)</option>
+              <option>Urgencia / Imprevisto</option>
+              <option>Apoyo a compañero</option>
+              <option>Reunión</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Fecha</label>
+            <input type="date" id="f-fecha" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Hora Inicio</label>
+            <input type="time" id="f-inicio" step="1" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Hora Fin</label>
+            <input type="time" id="f-fin" step="1" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Estado</label>
+          <select id="f-estado" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+            <option>En progreso</option>
+            <option>Completada</option>
+            <option>Pausada por interrupción</option>
+            <option>En seguimiento / Bloqueo externo</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Motivo de retraso / Nota</label>
+          <input type="text" id="f-motivo" placeholder="Opcional..." class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+        </div>
+        <div class="flex justify-end gap-2 pt-3 border-t">
+          <button type="button" onclick="closeTaskModal()" class="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+          <button type="button" onclick="saveTaskForm()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg">Guardar Tarea</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_USER = 'Iryan';
+    const DEFAULT_PASS = '260897';
+    const DEFAULT_URL = 'https://script.google.com/macros/s/AKfycbwlcCCZdj3oDdm7MOXrPnclOaqbJ_EKy-JNTwPCIHqS-7QRZX/exec';
+
+    const INITIAL_TASKS = [
+      {fecha:"2026-12-01",inicio:"08:00:00",fin:"08:30:00",duracion:0.5,actividad:"OM Esgari",area:"Operaciones",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
+      {fecha:"2026-12-01",inicio:"09:30:00",fin:"10:44:00",duracion:1.2333,actividad:"Subir facturas",area:"Facturación",origen:"Planeada (Mía)",estado:"Completada",motivo:"Palomeada en libreta"},
+      {fecha:"2026-12-01",inicio:"11:15:00",fin:"11:50:00",duracion:0.5833,actividad:"Enviar MK",area:"Facturación",origen:"Planeada (Mía)",estado:"Completada",motivo:"Subrayada en libreta"},
+      {fecha:"2026-12-01",inicio:"11:50:00",fin:"11:52:00",duracion:0.0333,actividad:"Enviar Merwide",area:"Facturación",origen:"Planeada (Mía)",estado:"Completada",motivo:"Subrayada en libreta"},
+      {fecha:"2026-12-01",inicio:"15:50:00",fin:"15:55:00",duracion:0.0833,actividad:"Enviar Loaded",area:"Facturación",origen:"Planeada (Mía)",estado:"Completada",motivo:"Enviada"},
+      {fecha:"2026-12-01",inicio:"16:50:00",fin:"17:05:00",duracion:0.25,actividad:"Alta Jonathan",area:"Recursos Humanos",origen:"Planeada (Mía)",estado:"Completada",motivo:"alta enviada a despacho"},
+      {fecha:"2026-12-01",inicio:"14:47:00",fin:"15:20:00",duracion:0.55,actividad:"Revisar Dif. Esgari",area:"Operaciones",origen:"Planeada (Mía)",estado:"Completada",motivo:"se revisan y se envian las diferencias para su correccion"},
+      {fecha:"2026-12-01",inicio:"",fin:"",duracion:0,actividad:"Inventario de equipos",area:"Operaciones",origen:"Planeada (Mía)",estado:"En progreso",motivo:"Informacion solicitada"},
+      {fecha:"2026-12-01",inicio:"",fin:"",duracion:0,actividad:"Cierre Anual",area:"Contabilidad",origen:"Planeada (Mía)",estado:"Pausada por interrupción",motivo:"Falta cruce de SPEIs"},
+      {fecha:"2026-12-02",inicio:"08:57:00",fin:"10:00:00",duracion:1.05,actividad:"Actualizar Control de Folios Esgari",area:"Cobranza",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
+      {fecha:"2026-12-01",inicio:"17:09:00",fin:"17:15:00",duracion:0.1,actividad:"Refacturar 4771",area:"Facturación",origen:"Urgencia / Imprevisto",estado:"Completada",motivo:"refacturada"},
+      {fecha:"2026-12-02",inicio:"17:12:00",fin:"17:16:00",duracion:0.0667,actividad:"Bandas ($2,600)",area:"Compras",origen:"Planeada (Mía)",estado:"En seguimiento / Bloqueo externo",motivo:"No puedo dar de alta en xepelin, sigue marcando error"},
+      {fecha:"2026-12-01",inicio:"16:30:00",fin:"16:50:00",duracion:0.3333,actividad:"Carta de Recomendación Marquitos",area:"Recursos Humanos",origen:"Apoyo a compañero",estado:"Completada",motivo:"enviada para firma"},
+      {fecha:"2026-12-01",inicio:"10:55:00",fin:"11:00:00",duracion:0.0833,actividad:"Cobranza - Amel",area:"Cobranza",origen:"Planeada (Mía)",estado:"Completada",motivo:"Seguimiento de cobranza"},
+      {fecha:"2026-12-01",inicio:"11:00:00",fin:"11:05:00",duracion:0.0833,actividad:"Cobranza - Ferens 4702",area:"Cobranza",origen:"Planeada (Mía)",estado:"Completada",motivo:"Programada para viernes"},
+      {fecha:"2026-12-01",inicio:"11:05:00",fin:"11:15:00",duracion:0.1667,actividad:"Cobranza - Guerra",area:"Cobranza",origen:"Planeada (Mía)",estado:"Completada",motivo:"Seguimiento de cobranza"},
+      {fecha:"2026-12-01",inicio:"11:20:00",fin:"11:25:00",duracion:0.0833,actividad:"Cobranza - Silvia",area:"Cobranza",origen:"Planeada (Mía)",estado:"Completada",motivo:"Programada para viernes"},
+      {fecha:"2026-12-01",inicio:"11:30:00",fin:"11:35:00",duracion:0.0833,actividad:"Cobranza - Garom",area:"Cobranza",origen:"Planeada (Mía)",estado:"Completada",motivo:"Programada para hoy"},
+      {fecha:"2026-12-02",inicio:"10:20:00",fin:"10:26:00",duracion:0.1,actividad:"Seguimiento a PODs de MK",area:"Operaciones",origen:"Planeada (Mía)",estado:"Completada",motivo:"se da seguimiento, Pendiente de respuesta de fatima"},
+      {fecha:"2026-12-01",inicio:"",fin:"",duracion:0,actividad:"Política de diésel",area:"Control Operativo",origen:"Planeada (Mía)",estado:"En seguimiento / Bloqueo externo",motivo:"Se envio, pendiente de firmas"},
+      {fecha:"2026-12-02",inicio:"10:27:00",fin:"11:10:00",duracion:0.7167,actividad:"Cuadrar PROVEEDORES en ERP",area:"Contabilidad",origen:"Planeada (Mía)",estado:"En seguimiento / Bloqueo externo",motivo:"SE DETECTAN ERRORES, NO SE PUEDE CUADRAR POR FALTA DE RETENCION"},
+      {fecha:"2026-12-01",inicio:"12:00:00",fin:"13:20:00",duracion:1.3333,actividad:"Plantilla de control de diésel",area:"Control Operativo",origen:"Planeada (Mía)",estado:"Completada",motivo:"Pendiente"},
+      {fecha:"2026-12-02",inicio:"",fin:"",duracion:0,actividad:"Editar Facts Sr. Flores",area:"Facturación",origen:"Apoyo a compañero",estado:"En progreso",motivo:"Pendiente"},
+      {fecha:"2026-12-02",inicio:"12:43:00",fin:"13:00:00",duracion:0.2833,actividad:"Reporte de cancelaciones",area:"Facturación",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
+      {fecha:"2026-12-01",inicio:"08:30:00",fin:"09:30:00",duracion:1.0,actividad:"Junta con NPS para ver el nuevo módulo",area:"Sistemas / ERP",origen:"Reunión",estado:"Completada",motivo:"se vieron avances"},
+      {fecha:"2026-12-01",inicio:"15:45:00",fin:"15:50:00",duracion:0.0833,actividad:"Reenvio de factura a Garom",area:"Cobranza",origen:"Planeada (Mía)",estado:"Completada",motivo:"se reenvia factura para que realicen el pago"},
+      {fecha:"2026-12-01",inicio:"18:08:00",fin:"18:15:00",duracion:0.1167,actividad:"Corte diario de ventas y gastos",area:"Contabilidad",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
+      {fecha:"2026-12-01",inicio:"18:15:00",fin:"18:18:00",duracion:0.05,actividad:"Corte diario de rendimientos",area:"Control Operativo",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
+      {fecha:"2026-12-02",inicio:"12:01:00",fin:"12:43:00",duracion:0.7,actividad:"Cargas pendientes de meter al ERP",area:"Control Operativo",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
+      {fecha:"2026-12-01",inicio:"16:12:00",fin:"16:40:00",duracion:0.4667,actividad:"Subir facturas 2da vuelta",area:"Facturación",origen:"Planeada (Mía)",estado:"Completada",motivo:"se sube una factura mas, se pide apoyo nuevamente con las detenidas"},
+      {fecha:"2026-12-01",inicio:"16:20:00",fin:"16:25:00",duracion:0.0833,actividad:"Error en NPS al refacturar",area:"Sistemas / ERP",origen:"Urgencia / Imprevisto",estado:"Completada",motivo:"se reporta"},
+      {fecha:"2026-12-01",inicio:"17:00:00",fin:"17:10:00",duracion:0.1667,actividad:"Reportar pago Garom, dar de baja y hacer REP",area:"Cobranza",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
+      {fecha:"2026-12-02",inicio:"11:47:00",fin:"11:51:00",duracion:0.0667,actividad:"Dar de alta cuenta para pago de Bandas",area:"Tesorería / Pagos",origen:"Planeada (Mía)",estado:"Completada",motivo:"siguen enviando los datos mal e incompletos"},
+      {fecha:"2026-12-01",inicio:"17:15:00",fin:"18:07:00",duracion:0.8667,actividad:"Esgari Subir facturas 3era vuelta",area:"Facturación",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
+      {fecha:"2026-12-02",inicio:"",fin:"",duracion:0,actividad:"Reloj Checador",area:"Recursos Humanos",origen:"Planeada (Mía)",estado:"En progreso",motivo:""},
+      {fecha:"2026-12-02",inicio:"",fin:"",duracion:0,actividad:"Revisar tema de factura de LIN",area:"Facturación",origen:"Planeada (Mía)",estado:"En progreso",motivo:""},
+      {fecha:"2026-12-02",inicio:"08:46:00",fin:"08:53:00",duracion:0.1167,actividad:"Reportar pago de Guerra y hacer REP",area:"Cobranza",origen:"Planeada (Mía)",estado:"Completada",motivo:"REP Realizado"},
+      {fecha:"2026-12-02",inicio:"08:11:00",fin:"08:15:00",duracion:0.0667,actividad:"Revision de Pendientes en ERP",area:"Facturación",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
+      {fecha:"2026-12-02",inicio:"08:24:00",fin:"08:30:00",duracion:0.1,actividad:"Envio de Facturas",area:"Facturación",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
+      {fecha:"2026-12-02",inicio:"08:30:00",fin:"08:43:00",duracion:0.2167,actividad:"Junta NPS",area:"Sistemas / ERP",origen:"Reunión",estado:"Completada",motivo:"No se llevo a cabo meet, llame a Angel y siguen revisando errores"},
+      {fecha:"2026-12-02",inicio:"",fin:"",duracion:0,actividad:"Revisar cancelaciones ERP",area:"Sistemas / ERP",origen:"Apoyo a compañero",estado:"En progreso",motivo:""},
+      {fecha:"2026-12-02",inicio:"11:57:00",fin:"12:00:00",duracion:0.05,actividad:"Pago de Totalplay",area:"Tesorería / Pagos",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
+      {fecha:"2026-12-02",inicio:"",fin:"",duracion:0,actividad:"Pago Licencias de Google",area:"Tesorería / Pagos",origen:"Planeada (Mía)",estado:"En progreso",motivo:""},
+      {fecha:"2026-12-02",inicio:"10:00:00",fin:"10:16:00",duracion:0.2667,actividad:"Subir evidencias esgari",area:"Facturación",origen:"Planeada (Mía)",estado:"En seguimiento / Bloqueo externo",motivo:"estan como esgari proceso, esperamos a medio dia"},
+      {fecha:"2026-12-02",inicio:"10:21:00",fin:"10:23:00",duracion:0.0333,actividad:"Agregar a Fatima a los destinatarios de correos de MK",area:"Sistemas / ERP",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
+      {fecha:"2026-12-02",inicio:"",fin:"",duracion:0,actividad:"Seguimiento PODs faltantes MK",area:"Operaciones",origen:"Apoyo a compañero",estado:"En progreso",motivo:""},
+      {fecha:"2026-12-02",inicio:"13:00:00",fin:"13:06:00",duracion:0.1,actividad:"Enviar desglose a Alrey de ultimo pago",area:"Tesorería / Pagos",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
+      {fecha:"2026-12-02",inicio:"",fin:"",duracion:0,actividad:"Solicitar Complementos de pago a proveedores",area:"Tesorería / Pagos",origen:"Planeada (Mía)",estado:"En progreso",motivo:""},
+      {fecha:"2026-12-02",inicio:"15:27:00",fin:"15:37:00",duracion:0.1667,actividad:"Hacer NC de esgari",area:"Cobranza",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
+      {fecha:"2026-12-02",inicio:"13:10:00",fin:"13:16:00",duracion:0.1,actividad:"Pedir Estado de cuenta autorizado a esgari",area:"Cobranza",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
+      {fecha:"2026-12-02",inicio:"",fin:"",duracion:0,actividad:"Revisar comentarios de Sam",area:"Facturación",origen:"Planeada (Mía)",estado:"En progreso",motivo:""},
+      {fecha:"2026-12-02",inicio:"",fin:"",duracion:0,actividad:"Revisar tema de doble retencion (proveedor/cliente)",area:"Contabilidad",origen:"Planeada (Mía)",estado:"En progreso",motivo:""},
+      {fecha:"2026-12-02",inicio:"",fin:"",duracion:0,actividad:"Programar a pago GPS",area:"Tesorería / Pagos",origen:"Planeada (Mía)",estado:"En progreso",motivo:""},
+      {fecha:"2026-12-02",inicio:"11:11:00",fin:"11:45:00",duracion:0.5667,actividad:"Meet con NPS pata revisar OCs",area:"Sistemas / ERP",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
+      {fecha:"2026-12-02",inicio:"11:51:00",fin:"11:56:00",duracion:0.0833,actividad:"Llamada Direccion",area:"Operaciones",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
+      {fecha:"2026-12-02",inicio:"13:18:00",fin:"14:33:00",duracion:1.25,actividad:"Cuadrar proveedores contra Bitacora",area:"Facturación",origen:"Planeada (Mía)",estado:"Pausada por interrupción",motivo:"revisar tema de nomina de un empleado"},
+      {fecha:"2026-12-02",inicio:"14:33:00",fin:"15:23:00",duracion:0.8333,actividad:"Revisar cuanto se invierte en los empleados mensualmente",area:"Recursos Humanos",origen:"Urgencia / Imprevisto",estado:"Completada",motivo:""},
+      {fecha:"2026-12-02",inicio:"15:30:00",fin:"16:49:00",duracion:1.3167,actividad:"Llamada seguimiento con Direccion",area:"Control Operativo",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
+      {fecha:"2026-12-02",inicio:"",fin:"",duracion:0,actividad:"Avance de controles (automatizacion de procesos)",area:"Control Operativo",origen:"Planeada (Mía)",estado:"En progreso",motivo:""},
+      {fecha:"2026-12-02",inicio:"",fin:"",duracion:0,actividad:"Corte diario de ventas y gastos",area:"Facturación",origen:"Planeada (Mía)",estado:"En progreso",motivo:""},
+      {fecha:"2026-12-02",inicio:"",fin:"",duracion:0,actividad:"Corte diario de rendimientos",area:"Facturación",origen:"Planeada (Mía)",estado:"En progreso",motivo:""}
+    ];
+
+    let tasks = [];
+    try { tasks = JSON.parse(localStorage.getItem('iryan_tasks')) || INITIAL_TASKS; } catch(e) { tasks = INITIAL_TASKS; }
+    let areaChart = null, originChart = null;
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      setTimeout(() => t.classList.add('hidden'), 3200);
+    }
+
+    function getCreds() {
+      try { return JSON.parse(localStorage.getItem('iryan_creds')) || { user: DEFAULT_USER, pass: DEFAULT_PASS }; }
+      catch(e) { return { user: DEFAULT_USER, pass: DEFAULT_PASS }; }
+    }
+
+    function getSheetsUrl() {
+      try { return localStorage.getItem('iryan_sheets_url') || DEFAULT_URL; }
+      catch(e) { return DEFAULT_URL; }
+    }
+
+    function handleLogin() {
+      const u = document.getElementById('login-user').value.trim();
+      const p = document.getElementById('login-pass').value.trim();
+      const c = getCreds();
+      if (u.toLowerCase() === c.user.toLowerCase() && p === c.pass) {
+        document.getElementById('login-error').classList.add('hidden');
+        unlockApp();
+      } else {
+        document.getElementById('login-error').classList.remove('hidden');
+      }
+    }
+
+    function unlockApp() {
+      document.getElementById('login-screen').classList.add('hidden');
+      document.getElementById('app-container').classList.remove('hidden');
+      const c = getCreds();
+      document.getElementById('cfg-user').value = c.user;
+      document.getElementById('cfg-pass').value = c.pass;
+      const url = getSheetsUrl();
+      document.getElementById('sheets-url').value = url;
+      updateSyncBadge(url);
+      refreshAll();
+    }
+
+    function logout() {
+      document.getElementById('login-user').value = '';
+      document.getElementById('login-pass').value = '';
+      document.getElementById('login-error').classList.add('hidden');
+      document.getElementById('app-container').classList.add('hidden');
+      document.getElementById('login-screen').classList.remove('hidden');
+    }
+
+    function switchTab(tab) {
+      ['kpis', 'bitacora', 'sheets'].forEach(t => {
+        document.getElementById('view-' + t).classList.add('hidden');
+        document.getElementById('tab-' + t).classList.remove('tab-active');
+        document.getElementById('tab-' + t).classList.add('text-slate-500');
+      });
+      document.getElementById('view-' + tab).classList.remove('hidden');
+      document.getElementById('tab-' + tab).classList.add('tab-active');
+      document.getElementById('tab-' + tab).classList.remove('text-slate-500');
+    }
+
+    function calcDuration(ini, fin) {
+      if (!ini || !fin) return 0;
+      const [h1, m1, s1=0] = ini.split(':').map(Number);
+      const [h2, m2, s2=0] = fin.split(':').map(Number);
+      const diff = ((h2 * 3600 + m2 * 60 + s2) - (h1 * 3600 + m1 * 60 + s1)) / 3600;
+      return diff > 0 ? Number(diff.toFixed(4)) : 0;
+    }
+
+    function refreshAll() {
+      try { localStorage.setItem('iryan_tasks', JSON.stringify(tasks)); } catch(e) {}
+      document.getElementById('count-badge').textContent = tasks.length;
+
+      const total = tasks.length;
+      const completed = tasks.filter(t => t.estado === 'Completada').length;
+      const totalHrs = tasks.reduce((acc, t) => acc + (Number(t.duracion) || 0), 0);
+      const reactiveHrs = tasks.filter(t => t.origen === 'Urgencia / Imprevisto' || t.origen === 'Apoyo a compañero')
+                               .reduce((acc, t) => acc + (Number(t.duracion) || 0), 0);
+
+      document.getElementById('kpi-total').textContent = total;
+      document.getElementById('kpi-completed').textContent = completed;
+      document.getElementById('kpi-pending').textContent = total - completed;
+      document.getElementById('kpi-hours').textContent = totalHrs.toFixed(2) + ' hrs';
+      document.getElementById('kpi-rate').textContent = total ? ((completed / total) * 100).toFixed(1) + '%' : '0%';
+      document.getElementById('kpi-reactive').textContent = totalHrs ? ((reactiveHrs / totalHrs) * 100).toFixed(1) + '%' : '0%';
+      document.getElementById('kpi-reactive-hrs').textContent = reactiveHrs.toFixed(2);
+
+      renderCharts();
+      renderTable();
+    }
+
+    function renderCharts() {
+      const byArea = {}, byOrigin = {};
+      tasks.forEach(t => {
+        const d = Number(t.duracion) || 0;
+        byArea[t.area] = (byArea[t.area] || 0) + d;
+        byOrigin[t.origen] = (byOrigin[t.origen] || 0) + d;
+      });
+
+      const sortedAreas = Object.entries(byArea).sort((a, b) => b[1] - a[1]);
+      if (areaChart) areaChart.destroy();
+      areaChart = new Chart(document.getElementById('chart-area'), {
+        type: 'bar',
+        data: {
+          labels: sortedAreas.map(x => x[0]),
+          datasets: [{ label: 'Horas Invertidas', data: sortedAreas.map(x => Number(x[1].toFixed(2))), backgroundColor: '#2563eb', borderRadius: 6 }]
+        },
+        options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+      });
+
+      if (originChart) originChart.destroy();
+      originChart = new Chart(document.getElementById('chart-origin'), {
+        type: 'doughnut',
+        data: {
+          labels: Object.keys(byOrigin),
+          datasets: [{ data: Object.values(byOrigin).map(v => Number(v.toFixed(2))), backgroundColor: ['#2563eb', '#f59e0b', '#8b5cf6', '#10b981'] }]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+      });
+    }
+
+    function renderTable() {
+      const q = document.getElementById('filter-search').value.toLowerCase();
+      const fArea = document.getElementById('filter-area').value;
+      const fStatus = document.getElementById('filter-status').value;
+      const tbody = document.getElementById('tasks-tbody');
+      tbody.innerHTML = '';
+
+      tasks.forEach((t, idx) => {
+        if (fArea && t.area !== fArea) return;
+        if (fStatus && t.estado !== fStatus) return;
+        if (q && !t.actividad.toLowerCase().includes(q) && !(t.motivo || '').toLowerCase().includes(q)) return;
+
+        let badgeClass = 'badge-progreso';
+        if (t.estado === 'Completada') badgeClass = 'badge-completada';
+        else if (t.estado.includes('Pausada')) badgeClass = 'badge-pausada';
+        else if (t.estado.includes('Bloqueo')) badgeClass = 'badge-bloqueo';
+
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50';
+        tr.innerHTML = `
+          <td class="py-3 px-4 whitespace-nowrap text-xs text-slate-600">
+            <div class="font-semibold text-slate-800">${t.fecha}</div>
+            <div>${t.inicio ? t.inicio.slice(0,5) : '--:--'} - ${t.fin ? t.fin.slice(0,5) : '--:--'}</div>
+          </td>
+          <td class="py-3 px-4">
+            <div class="font-medium text-slate-900">${t.actividad}</div>
+            ${t.motivo ? `<div class="text-xs text-slate-500 mt-0.5">${t.motivo}</div>` : ''}
+          </td>
+          <td class="py-3 px-4 whitespace-nowrap text-xs font-medium text-slate-700">${t.area}</td>
+          <td class="py-3 px-4 whitespace-nowrap text-xs text-slate-600">${t.origen}</td>
+          <td class="py-3 px-4 whitespace-nowrap text-xs font-semibold text-slate-800">${Number(t.duracion).toFixed(2)} hrs</td>
+          <td class="py-3 px-4 whitespace-nowrap"><span class="px-2.5 py-1 rounded-full text-[11px] font-semibold ${badgeClass}">${t.estado}</span></td>
+          <td class="py-3 px-4 whitespace-nowrap text-right space-x-1">
+            ${t.estado !== 'Completada' ? `<button type="button" onclick="completeNow(${idx})" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-2.5 py-1 rounded font-medium">Finalizar</button>` : ''}
+            <button type="button" onclick="editTask(${idx})" class="text-slate-500 hover:text-blue-600 text-xs px-2 py-1 border border-slate-200 rounded">Editar</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function openNewTaskModal() {
+      document.getElementById('edit-index').value = '-1';
+      document.getElementById('modal-title').textContent = 'Registrar Nueva Actividad';
+      document.getElementById('f-actividad').value = '';
+      document.getElementById('f-motivo').value = '';
+      document.getElementById('f-fin').value = '';
+      document.getElementById('f-estado').value = 'En progreso';
+      const now = new Date();
+      document.getElementById('f-fecha').value = now.toISOString().split('T')[0];
+      document.getElementById('f-inicio').value = now.toTimeString().slice(0, 8);
+      document.getElementById('task-modal').classList.remove('hidden');
+      document.getElementById('task-modal').classList.add('flex');
+    }
+
+    function editTask(idx) {
+      const t = tasks[idx];
+      document.getElementById('edit-index').value = idx;
+      document.getElementById('modal-title').textContent = 'Editar Actividad';
+      document.getElementById('f-actividad').value = t.actividad;
+      document.getElementById('f-area').value = t.area;
+      document.getElementById('f-origen').value = t.origen;
+      document.getElementById('f-fecha').value = t.fecha;
+      document.getElementById('f-inicio').value = t.inicio || '';
+      document.getElementById('f-fin').value = t.fin || '';
+      document.getElementById('f-estado').value = t.estado;
+      document.getElementById('f-motivo').value = t.motivo || '';
+      document.getElementById('task-modal').classList.remove('hidden');
+      document.getElementById('task-modal').classList.add('flex');
+    }
+
+    function closeTaskModal() {
+      document.getElementById('task-modal').classList.add('hidden');
+      document.getElementById('task-modal').classList.remove('flex');
+    }
+
+    function saveTaskForm() {
+      const act = document.getElementById('f-actividad').value.trim();
+      if (!act) return showToast('Escribe el nombre de la actividad.');
+      const idx = Number(document.getElementById('edit-index').value);
+      const ini = document.getElementById('f-inicio').value;
+      const fin = document.getElementById('f-fin').value;
+      const obj = {
+        fecha: document.getElementById('f-fecha').value,
+        inicio: ini,
+        fin: fin,
+        duracion: calcDuration(ini, fin),
+        actividad: act,
+        area: document.getElementById('f-area').value,
+        origen: document.getElementById('f-origen').value,
+        estado: document.getElementById('f-estado').value,
+        motivo: document.getElementById('f-motivo').value.trim()
+      };
+      if (idx >= 0) {
+        tasks[idx] = obj;
+        showToast('Actividad actualizada.');
+      } else {
+        tasks.unshift(obj);
+        pushToSheets(obj);
+        showToast('Actividad guardada y enviada a Sheets.');
+      }
+      closeTaskModal();
+      refreshAll();
+    }
+
+    function completeNow(idx) {
+      const now = new Date().toTimeString().slice(0, 8);
+      if (!tasks[idx].inicio) tasks[idx].inicio = now;
+      tasks[idx].fin = now;
+      tasks[idx].duracion = calcDuration(tasks[idx].inicio, now);
+      tasks[idx].estado = 'Completada';
+      refreshAll();
+      showToast('Tarea marcada como Completada.');
+    }
+
+    function exportCSV() {
+      const headers = ['Fecha','Hora Inicio','Hora Fin','Duración (Hrs)','Actividad / Tarea','Área / Departamento','Origen / Solicitud','Estado','Motivo de retraso / Bloqueo'];
+      const rows = tasks.map(t => [t.fecha, t.inicio, t.fin, t.duracion, `"${t.actividad}"`, t.area, t.origen, t.estado, `"${t.motivo || ''}"`].join(','));
+      const blob = new Blob(["﻿" + [headers.join(','), ...rows].join('
+')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'Bitacora_Actividades_Iryan.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      showToast('Archivo CSV descargado.');
+    }
+
+    function saveSettings() {
+      const url = document.getElementById('sheets-url').value.trim();
+      try { localStorage.setItem('iryan_sheets_url', url); } catch(e) {}
+      updateSyncBadge(url);
+      showToast('Configuración de Sheets guardada.');
+    }
+
+    function updateSyncBadge(url) {
+      const dot = document.getElementById('sync-dot');
+      const st = document.getElementById('sync-status');
+      if (url) {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+        st.textContent = 'Conectado a Google Sheets';
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+        st.textContent = 'Modo Local (Navegador)';
+      }
+    }
+
+    function pushToSheets(taskObj) {
+      const url = getSheetsUrl();
+      if (!url) return;
+      fetch(url, { method: 'POST', mode: 'no-cors', body: JSON.stringify(taskObj) }).catch(() => {});
+    }
+
+    async function syncFromSheets() {
+      const url = getSheetsUrl();
+      if (!url) return showToast('Primero guarda la URL de Apps Script.');
+      showToast('Sincronizando con Google Sheets...');
+      try {
+        const res = await fetch(url);
+        const data = await res.json();
+        if (Array.isArray(data) && data.length) {
+          tasks = data.map(r => ({
+            fecha: String(r['Fecha'] || '').slice(0, 10),
+            inicio: String(r['Hora Inicio'] || ''),
+            fin: String(r['Hora Fin'] || ''),
+            duracion: Number(r['Duración (Hrs)'] || 0),
+            actividad: r['Actividad / Tarea'] || '',
+            area: r['Área / Departamento'] || 'Operaciones',
+            origen: r['Origen / Solicitud'] || 'Planeada (Mía)',
+            estado: r['Estado'] || 'En progreso',
+            motivo: r['Motivo de retraso / Bloqueo'] || ''
+          }));
+          refreshAll();
+          showToast('Sincronización completada.');
+        }
+      } catch (err) {
+        showToast('Error al leer la hoja. Revisa los permisos de Apps Script.');
+      }
+    }
+
+    function saveCredentials() {
+      const user = document.getElementById('cfg-user').value.trim();
+      const pass = document.getElementById('cfg-pass').value.trim();
+      if (!user || !pass) return;
+      try { localStorage.setItem('iryan_creds', JSON.stringify({ user, pass })); } catch(e) {}
+      showToast('Usuario y contraseña actualizados.');
+    }
+  </script>
+</body>
+</html>
