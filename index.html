@@ -456,10 +456,24 @@
     function normalizeTime(val) {
       if (!val) return '';
       const s = String(val).trim();
-      if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(s)) return s.length === 5 ? s + ':00' : s;
       if (s.includes('T') || s.includes('GMT')) {
         const d = new Date(s);
-        if (!isNaN(d.getTime())) return d.toTimeString().slice(0, 8);
+        if (!isNaN(d.getTime())) {
+          const hh = String(d.getHours()).padStart(2, '0');
+          const mm = String(d.getMinutes()).padStart(2, '0');
+          const ss = String(d.getSeconds()).padStart(2, '0');
+          return `${hh}:${mm}:${ss}`;
+        }
+      }
+      const ampmMatch = s.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?|am|pm)?/i);
+      if (ampmMatch) {
+        let h = parseInt(ampmMatch[1], 10);
+        const m = ampmMatch[2];
+        const sec = ampmMatch[3] || '00';
+        const period = (ampmMatch[4] || '').toLowerCase().replace(/[\s.]/g, '');
+        if (period === 'pm' && h < 12) h += 12;
+        if (period === 'am' && h === 12) h = 0;
+        return `${String(h).padStart(2, '0')}:${m}:${sec}`;
       }
       return s;
     }
@@ -472,8 +486,9 @@
       const startedIndices = [];
       tasks.forEach((t, idx) => {
         const st = String(t.estado || '').toLowerCase().trim();
-        const hasStart = t.inicio && String(t.inicio).trim().includes(':');
-        if ((st.includes('progreso') || st.includes('curso')) && hasStart) {
+        const cleanStart = normalizeTime(t.inicio);
+        if ((st.includes('progreso') || st.includes('curso')) && cleanStart.includes(':')) {
+          t.inicio = cleanStart;
           startedIndices.push(idx);
         }
       });
@@ -497,8 +512,8 @@
       const updateClock = () => {
         const now = new Date();
         const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
-        const [h, m, s=0] = String(activeTask.inicio).split(':').map(Number);
-        const startSec = h * 3600 + m * 60 + s;
+        const parts = String(activeTask.inicio).split(':').map(v => parseInt(v, 10) || 0);
+        const startSec = (parts[0] || 0) * 3600 + (parts[1] || 0) * 60 + (parts[2] || 0);
         let diff = nowSec - startSec;
         if (diff < 0) diff = 0;
         const hh = String(Math.floor(diff / 3600)).padStart(2, '0');
