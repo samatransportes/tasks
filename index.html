@@ -301,8 +301,7 @@
   <script>
     const DEFAULT_USER = 'Iryan';
     const DEFAULT_PASS = '260897';
-    // REEMPLAZA ESTA URL POR TU URL LIMPIA DE APPS SCRIPT TERMINADA EN /exec:
-    const DEFAULT_URL = 'PEGA_AQUI_TU_URL_DE_APPS_SCRIPT';
+    const DEFAULT_URL = 'https://script.google.com/macros/s/AKfycbwIcCCZdj3oDdm7MOXrPnclOaqbJ_EKy-JNTwPClHqS-7QRZXICo-aoTgbBKUNdSIGcRw/exec';
 
     const INITIAL_TASKS = [
       {fecha:"2026-12-01",inicio:"08:00:00",fin:"08:30:00",duracion:0.5,actividad:"OM Esgari",area:"Operaciones",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
@@ -387,9 +386,9 @@
     function getSheetsUrl() {
       try {
         const saved = localStorage.getItem('iryan_sheets_url');
-        if (saved && saved.startsWith('https://')) return saved;
+        if (saved && saved.startsWith('https://') && !saved.includes('7QRZX/exec')) return saved;
       } catch(e) {}
-      return DEFAULT_URL.startsWith('https://') ? DEFAULT_URL : '';
+      return DEFAULT_URL;
     }
 
     function handleLogin() {
@@ -472,7 +471,10 @@
 
       const inProgressIndices = [];
       tasks.forEach((t, idx) => {
-        if (t.estado === 'En progreso') inProgressIndices.push(idx);
+        const st = String(t.estado || '').toLowerCase().trim();
+        if (st.includes('progreso') || st.includes('curso')) {
+          inProgressIndices.push(idx);
+        }
       });
 
       if (inProgressIndices.length === 0) {
@@ -492,15 +494,19 @@
       document.getElementById('banner-btn-finish').onclick = () => completeNow(activeIdx);
       document.getElementById('banner-btn-pause').onclick = () => pauseNow(activeIdx);
 
+      const fallbackStartSec = (() => {
+        const n = new Date();
+        return n.getHours() * 3600 + n.getMinutes() * 60 + n.getSeconds();
+      })();
+
       const updateClock = () => {
-        if (!activeTask.inicio) {
-          document.getElementById('banner-timer').textContent = 'Sin hora inicio';
-          return;
-        }
         const now = new Date();
-        const [h, m, s=0] = activeTask.inicio.split(':').map(Number);
-        const startSec = h * 3600 + m * 60 + s;
         const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+        let startSec = fallbackStartSec;
+        if (activeTask.inicio && activeTask.inicio.includes(':')) {
+          const [h, m, s=0] = activeTask.inicio.split(':').map(Number);
+          if (!isNaN(h) && !isNaN(m)) startSec = h * 3600 + m * 60 + s;
+        }
         let diff = nowSec - startSec;
         if (diff < 0) diff = 0;
         const hh = String(Math.floor(diff / 3600)).padStart(2, '0');
@@ -525,7 +531,7 @@
       document.getElementById('count-badge').textContent = tasks.length;
 
       const total = tasks.length;
-      const completed = tasks.filter(t => t.estado === 'Completada').length;
+      const completed = tasks.filter(t => String(t.estado).toLowerCase() === 'completada').length;
       const totalHrs = tasks.reduce((acc, t) => acc + (Number(t.duracion) || 0), 0);
       const reactiveHrs = tasks.filter(t => t.origen === 'Urgencia / Imprevisto' || t.origen === 'Apoyo a compañero')
                                .reduce((acc, t) => acc + (Number(t.duracion) || 0), 0);
@@ -586,9 +592,9 @@
         if (q && !t.actividad.toLowerCase().includes(q) && !(t.motivo || '').toLowerCase().includes(q)) return;
 
         let badgeClass = 'badge-progreso';
-        if (t.estado === 'Completada') badgeClass = 'badge-completada';
-        else if (t.estado.includes('Pausada')) badgeClass = 'badge-pausada';
-        else if (t.estado.includes('Bloqueo')) badgeClass = 'badge-bloqueo';
+        if (String(t.estado).toLowerCase() === 'completada') badgeClass = 'badge-completada';
+        else if (String(t.estado).toLowerCase().includes('pausada')) badgeClass = 'badge-pausada';
+        else if (String(t.estado).toLowerCase().includes('bloqueo')) badgeClass = 'badge-bloqueo';
 
         const tr = document.createElement('tr');
         tr.className = 'hover:bg-slate-50';
@@ -606,7 +612,7 @@
           <td class="py-3 px-4 whitespace-nowrap text-xs font-semibold text-slate-800">${Number(t.duracion).toFixed(2)} hrs</td>
           <td class="py-3 px-4 whitespace-nowrap"><span class="px-2.5 py-1 rounded-full text-[11px] font-semibold ${badgeClass}">${t.estado}</span></td>
           <td class="py-3 px-4 whitespace-nowrap text-right space-x-1">
-            ${t.estado !== 'Completada' ? `<button type="button" onclick="completeNow(${idx})" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-2.5 py-1 rounded font-medium">Finalizar</button>` : ''}
+            ${String(t.estado).toLowerCase() !== 'completada' ? `<button type="button" onclick="completeNow(${idx})" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-2.5 py-1 rounded font-medium">Finalizar</button>` : ''}
             <button type="button" onclick="editTask(${idx})" class="text-slate-500 hover:text-blue-600 text-xs px-2 py-1 border border-slate-200 rounded">Editar</button>
           </td>
         `;
