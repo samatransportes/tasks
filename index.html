@@ -59,10 +59,44 @@
           </div>
         </div>
         <div class="flex items-center gap-2">
+          <button type="button" onclick="syncFromSheets()" class="text-slate-600 hover:text-blue-600 text-xs font-semibold px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50" title="Sincronizar con Google Sheets">↻</button>
           <button type="button" onclick="openNewTaskModal()" class="bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-lg shadow-sm transition flex items-center gap-1.5">
             <span>+ Nueva Tarea</span>
           </button>
           <button type="button" onclick="logout()" class="text-slate-500 hover:text-slate-800 text-xs font-medium px-2.5 py-2 rounded-lg border border-slate-200">Salir</button>
+        </div>
+      </div>
+
+      <!-- BANNER DE ACTIVIDAD EN CURSO -->
+      <div id="active-task-banner" class="hidden bg-gradient-to-r from-blue-600 to-indigo-700 text-white border-t border-blue-500/40 shadow-inner">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="relative flex h-3 w-3 shrink-0">
+              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-75"></span>
+              <span class="relative inline-flex rounded-full h-3 w-3 bg-emerald-400"></span>
+            </span>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 text-[11px] uppercase tracking-wider text-blue-100 font-semibold">
+                <span>En curso ahora</span>
+                <span>•</span>
+                <span id="banner-area" class="bg-white/15 px-2 py-0.5 rounded text-white">Área</span>
+                <span id="banner-extra" class="hidden sm:inline text-blue-200 font-normal"></span>
+              </div>
+              <p id="banner-title" class="text-sm sm:text-base font-bold truncate">Nombre de la actividad</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2.5 ml-auto">
+            <div class="bg-slate-900/30 border border-white/15 px-3 py-1 rounded-lg text-right">
+              <span class="block text-[10px] uppercase text-blue-200 leading-none">Tiempo activo</span>
+              <span id="banner-timer" class="font-mono text-sm font-bold tracking-tight">00:00:00</span>
+            </div>
+            <button type="button" id="banner-btn-pause" class="bg-amber-400 hover:bg-amber-300 text-slate-900 text-xs font-bold px-3 py-2 rounded-lg transition shadow-sm">
+              Pausar
+            </button>
+            <button type="button" id="banner-btn-finish" class="bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-bold px-3.5 py-2 rounded-lg transition shadow-sm">
+              ✓ Finalizar
+            </button>
+          </div>
         </div>
       </div>
 
@@ -267,7 +301,8 @@
   <script>
     const DEFAULT_USER = 'Iryan';
     const DEFAULT_PASS = '260897';
-    const DEFAULT_URL = 'https://script.google.com/macros/s/AKfycbwlcCCZdj3oDdm7MOXrPnclOaqbJ_EKy-JNTwPCIHqS-7QRZX/exec';
+    // REEMPLAZA ESTA URL POR TU URL LIMPIA DE APPS SCRIPT TERMINADA EN /exec:
+    const DEFAULT_URL = 'PEGA_AQUI_TU_URL_DE_APPS_SCRIPT';
 
     const INITIAL_TASKS = [
       {fecha:"2026-12-01",inicio:"08:00:00",fin:"08:30:00",duracion:0.5,actividad:"OM Esgari",area:"Operaciones",origen:"Planeada (Mía)",estado:"Completada",motivo:""},
@@ -335,7 +370,7 @@
 
     let tasks = [];
     try { tasks = JSON.parse(localStorage.getItem('iryan_tasks')) || INITIAL_TASKS; } catch(e) { tasks = INITIAL_TASKS; }
-    let areaChart = null, originChart = null;
+    let areaChart = null, originChart = null, timerInterval = null;
 
     function showToast(msg) {
       const t = document.getElementById('toast');
@@ -350,8 +385,11 @@
     }
 
     function getSheetsUrl() {
-      try { return localStorage.getItem('iryan_sheets_url') || DEFAULT_URL; }
-      catch(e) { return DEFAULT_URL; }
+      try {
+        const saved = localStorage.getItem('iryan_sheets_url');
+        if (saved && saved.startsWith('https://')) return saved;
+      } catch(e) {}
+      return DEFAULT_URL.startsWith('https://') ? DEFAULT_URL : '';
     }
 
     function handleLogin() {
@@ -376,9 +414,11 @@
       document.getElementById('sheets-url').value = url;
       updateSyncBadge(url);
       refreshAll();
+      if (url) syncFromSheets();
     }
 
     function logout() {
+      if (timerInterval) clearInterval(timerInterval);
       document.getElementById('login-user').value = '';
       document.getElementById('login-pass').value = '';
       document.getElementById('login-error').classList.add('hidden');
@@ -405,6 +445,81 @@
       return diff > 0 ? Number(diff.toFixed(4)) : 0;
     }
 
+    function normalizeDate(val) {
+      if (!val) return '';
+      const s = String(val).trim();
+      if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+      const d = new Date(s);
+      if (!isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+      return s.slice(0, 10);
+    }
+
+    function normalizeTime(val) {
+      if (!val) return '';
+      const s = String(val).trim();
+      if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(s)) return s.length === 5 ? s + ':00' : s;
+      if (s.includes('T') || s.includes('GMT')) {
+        const d = new Date(s);
+        if (!isNaN(d.getTime())) return d.toTimeString().slice(0, 8);
+      }
+      return s;
+    }
+
+    // BANNER DE ACTIVIDAD EN CURSO
+    function updateActiveBanner() {
+      const banner = document.getElementById('active-task-banner');
+      if (timerInterval) clearInterval(timerInterval);
+
+      const inProgressIndices = [];
+      tasks.forEach((t, idx) => {
+        if (t.estado === 'En progreso') inProgressIndices.push(idx);
+      });
+
+      if (inProgressIndices.length === 0) {
+        banner.classList.add('hidden');
+        return;
+      }
+
+      let activeIdx = inProgressIndices.find(i => tasks[i].inicio);
+      if (activeIdx === undefined) activeIdx = inProgressIndices[0];
+      const activeTask = tasks[activeIdx];
+
+      document.getElementById('banner-title').textContent = activeTask.actividad;
+      document.getElementById('banner-area').textContent = activeTask.area;
+      const extraCount = inProgressIndices.length - 1;
+      document.getElementById('banner-extra').textContent = extraCount > 0 ? `(+${extraCount} más en progreso)` : '';
+
+      document.getElementById('banner-btn-finish').onclick = () => completeNow(activeIdx);
+      document.getElementById('banner-btn-pause').onclick = () => pauseNow(activeIdx);
+
+      const updateClock = () => {
+        if (!activeTask.inicio) {
+          document.getElementById('banner-timer').textContent = 'Sin hora inicio';
+          return;
+        }
+        const now = new Date();
+        const [h, m, s=0] = activeTask.inicio.split(':').map(Number);
+        const startSec = h * 3600 + m * 60 + s;
+        const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+        let diff = nowSec - startSec;
+        if (diff < 0) diff = 0;
+        const hh = String(Math.floor(diff / 3600)).padStart(2, '0');
+        const mm = String(Math.floor((diff % 3600) / 60)).padStart(2, '0');
+        const ss = String(diff % 60).padStart(2, '0');
+        document.getElementById('banner-timer').textContent = `${hh}:${mm}:${ss}`;
+      };
+
+      updateClock();
+      timerInterval = setInterval(updateClock, 1000);
+      banner.classList.remove('hidden');
+    }
+
+    function pauseNow(idx) {
+      tasks[idx].estado = 'Pausada por interrupción';
+      refreshAll();
+      showToast('Actividad pausada por interrupción.');
+    }
+
     function refreshAll() {
       try { localStorage.setItem('iryan_tasks', JSON.stringify(tasks)); } catch(e) {}
       document.getElementById('count-badge').textContent = tasks.length;
@@ -423,6 +538,7 @@
       document.getElementById('kpi-reactive').textContent = totalHrs ? ((reactiveHrs / totalHrs) * 100).toFixed(1) + '%' : '0%';
       document.getElementById('kpi-reactive-hrs').textContent = reactiveHrs.toFixed(2);
 
+      updateActiveBanner();
       renderCharts();
       renderTable();
     }
@@ -590,17 +706,18 @@
       try { localStorage.setItem('iryan_sheets_url', url); } catch(e) {}
       updateSyncBadge(url);
       showToast('Configuración de Sheets guardada.');
+      if (url) syncFromSheets();
     }
 
     function updateSyncBadge(url) {
       const dot = document.getElementById('sync-dot');
       const st = document.getElementById('sync-status');
-      if (url) {
+      if (url && url.startsWith('https://')) {
         dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
         st.textContent = 'Conectado a Google Sheets';
       } else {
         dot.className = 'w-2 h-2 rounded-full bg-amber-400';
-        st.textContent = 'Modo Local (Navegador)';
+        st.textContent = 'Modo Local (Sin URL)';
       }
     }
 
@@ -612,28 +729,28 @@
 
     async function syncFromSheets() {
       const url = getSheetsUrl();
-      if (!url) return showToast('Primero guarda la URL de Apps Script.');
+      if (!url) return showToast('Configura tu URL de Apps Script en la pestaña Excel / Google Sheets.');
       showToast('Sincronizando con Google Sheets...');
       try {
         const res = await fetch(url);
         const data = await res.json();
         if (Array.isArray(data) && data.length) {
           tasks = data.map(r => ({
-            fecha: String(r['Fecha'] || '').slice(0, 10),
-            inicio: String(r['Hora Inicio'] || ''),
-            fin: String(r['Hora Fin'] || ''),
+            fecha: normalizeDate(r['Fecha']),
+            inicio: normalizeTime(r['Hora Inicio']),
+            fin: normalizeTime(r['Hora Fin']),
             duracion: Number(r['Duración (Hrs)'] || 0),
             actividad: r['Actividad / Tarea'] || '',
             area: r['Área / Departamento'] || 'Operaciones',
             origen: r['Origen / Solicitud'] || 'Planeada (Mía)',
             estado: r['Estado'] || 'En progreso',
             motivo: r['Motivo de retraso / Bloqueo'] || ''
-          }));
+          })).reverse();
           refreshAll();
           showToast('Sincronización completada.');
         }
       } catch (err) {
-        showToast('Error al leer la hoja. Revisa los permisos de Apps Script.');
+        showToast('Error al leer la hoja. Revisa la URL o permisos de Apps Script.');
       }
     }
 
